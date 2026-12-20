@@ -1,0 +1,13 @@
+scanpy
+anndata
+liana
+pydeseq2
+leidenalg
+python-igraph
+matplotlib
+seaborn
+pandas
+numpy
+scipy
+ipykernel
+jupyter
