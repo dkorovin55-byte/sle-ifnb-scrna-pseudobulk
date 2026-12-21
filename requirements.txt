@@ -4,10 +4,11 @@ liana
 pydeseq2
 leidenalg
 python-igraph
+scipy<1.16
+scikit-learn<1.7
 matplotlib
 seaborn
 pandas
 numpy
-scipy
 ipykernel
 jupyter
