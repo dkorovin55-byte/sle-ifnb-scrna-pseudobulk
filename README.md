@@ -1,77 +1,92 @@
 # Cell-Type-Specific Gene Expression Signatures Associated with IFN-β Stimulation in SLE PBMCs
 
 ## Research Question
-**How do cell-type-specific gene-expression profiles differ between control and IFN-β-stimulated PBMCs from SLE donors?**
-
-This project compares condition-associated transcriptional signatures between **CD14+ Monocytes** (innate immunity) and **CD4 T cells** (adaptive immunity) using a donor-aware **paired pseudobulk** differential expression framework.
+How do cell-type-specific gene-expression profiles differ between control and IFN-β-stimulated PBMCs from SLE donors?
 
 ## Dataset & Experimental Design
-- **Source:** Kang et al., *Nature Biotechnology* (2018), NCBI GEO **GSE96583** (`kang.h5ad`, a pre-filtered public AnnData object retaining raw integer UMI counts).
-- **Design:** Paired *ex vivo* stimulation of PBMCs from **8 SLE donors** (`ctrl` vs. 6-hour `IFN-β` stimulation → **16 donor-condition samples**).
-- **Dimensions:** `24,673` cells × `15,706` genes in the loaded object (`24,560` cells × `15,696` genes retained after additional QC filtering).
-- **Validation (`00_data_validation.ipynb`):** Verified balanced donor pairing across all 8 donors, non-negative integer raw UMI counts preserved in `adata.layers["counts"]`, and ≥126 cells per donor-condition pair in both target populations.
+- **Source:** Kang et al. (2018), *Nature Biotechnology* (GEO: `GSE96583`).
+- **Preprocessed matrix:** 24,673 cells × 15,706 genes (`data/kang.h5ad`, [Figshare mirror 34464122](https://figshare.com/ndownloader/files/34464122)).
+- **Cohort:** 8 SLE donors (`patient_101`, `107`, `1015`, `1016`, `1039`, `1244`, `1256`, `1488`), paired `ctrl` (12,315 cells) vs. `stim` (12,358 cells).
+- **Target populations (pre-QC):** `CD14+ Monocytes` (5,697 cells; min 126 per donor-condition) and `CD4 T cells` (11,238 cells; min 180 per donor-condition).
+- **Cell-type labels:** Author-provided annotations (`adata.obs["cell_type"]`) were used for downstream grouping and cross-checked against canonical PBMC markers.
+- **No healthy controls:** This dataset contains only SLE donors; therefore, no claims regarding SLE-specific (disease vs. healthy) IFN-β responses are made.
 
-## Methodology
-1. **Quality Control & Clustering (`01_qc_and_clustering.ipynb`):**
-   - Applied additional QC thresholds (`min_genes=200`, `max_genes=2500`, `min_cells=3`) while preserving raw integer UMI counts in `adata.layers["counts"]`.
-   - Performed library-size normalization (`target_sum=1e4`), `log1p` transformation, top 2,000 HVG selection, PCA (30 PCs), k-NN graph (`sklearn`), UMAP, and **Leiden resolution sensitivity** (`0.3`, `0.5`, `0.8`).
-2. **Marker-Based Annotation & Sanity Check (`02_annotation_and_pseudobulk.ipynb`):**
-   - Verified canonical PBMC markers (`CD14`, `LYZ`, `S100A8`, `FCGR3A`, `MS4A7`, `CD3D`, `IL7R`, `CCR7`, `CD8A`, `GNLY`, `NKG7`, `MS4A1`, `CD79A`, `CST3`, `PPBP`) via DotPlot and cross-tabulated Leiden clusters (`res=0.3`) against Kang et al. labels.
-3. **Paired Pseudobulk Differential Expression (`PyDESeq2` & `src/pseudobulk.py`):**
-   - Aggregated raw integer counts per `(donor, condition)` for **CD14+ Monocytes** and **CD4 T cells** (16 paired samples each).
-   - Fitted a paired negative-binomial model **`~ replicate + label`** (`stim` vs. `ctrl`, Benjamini-Hochberg FDR `padj < 0.05`, `|log2FC| >= 1.0`). Full tables (`baseMean`, `log2FoldChange`, `padj`) are exported in `results/tables/`.
-4. **Method Comparison & Pathway Enrichment (`03_validation_and_enrichment.ipynb`):**
-   - Evaluated sample-level structure via **Pseudobulk PCA**, compared donor-level `PyDESeq2` against cell-level Wilcoxon testing (`sc.tl.rank_genes_groups`), and performed **Over-Representation Analysis (ORA)** via `gseapy.enrichr` (`Reactome_2022`, top 200 upregulated DEGs, Enrichr default background, Benjamini-Hochberg FDR).
+## Pipeline Overview
+1. **`notebooks/00_data_validation.ipynb`** — Reproducible download check, non-negative integer raw-count assertions, paired design verification, and per-donor cell-count matrix.
+2. **`notebooks/01_qc_and_clustering.ipynb`** — QC filtering (`min_genes=200`, `max_genes=2500`, `min_cells=3` → **24,560 cells × 15,696 genes**), `normalize_total(1e4)` + `log1p`, top 2,000 HVGs, PCA (30 PCs), k-NN (`transformer="sklearn"`), UMAP, Leiden sensitivity (`0.3` → 11 clusters, `0.5` → 14, `0.8` → 18).
+3. **`notebooks/02_annotation_and_pseudobulk.ipynb`** — Canonical marker DotPlot, Leiden vs. author-label crosstab, and paired pseudobulk DE via **`PyDESeq2`** (`~ replicate + label`), importing `run_paired_pseudobulk_de` from `src/pseudobulk.py`.
+4. **`notebooks/03_validation_and_enrichment.ipynb`** — Donor-level pseudobulk PCA, 3-bucket comparison of cell-level Wilcoxon vs. paired pseudobulk DEGs, and **Reactome_2022** Over-Representation Analysis (ORA) with a **custom tested-gene background** (`gp.enrich`) separately for upregulated and downregulated genes.
+
+> **QC Note on Mitochondrial Genes:** No `MT-` genes are present in the provided `kang.h5ad` count matrix (0 mitochondrial features), so no mitochondrial-percentage filter was applied.
 
 ## Key Results
 
-### 1. Clustering & Donor/Condition Structure
-Condition (`ctrl` vs. `stim`) drives a strong transcriptional shift splitting major lineages into paired clusters on UMAP, while all 8 donors remain well-mixed within each population.
-
-![Leiden Resolution Sensitivity](results/figures/02_leiden_resolutions.png)
+### 1. Quality Control, Clustering & Donor Heterogeneity
+![QC Before and After](results/figures/01_qc_before_after.png)
+![Leiden Resolutions](results/figures/02_leiden_resolutions.png)
 ![UMAP by Condition and Donor](results/figures/03_umap_condition_donor.png)
 
-### 2. Canonical Marker Verification
-![Marker Gene DotPlot](results/figures/04_marker_dotplot_leiden03.png)
+While most donors intermingle across major lineages, **`patient_1016`** partially separates in UMAP space (3,357 cells total). Cell-type breakdown shows that 1,333 of `patient_1016`'s cells fall into `leiden_0.3` cluster 4 (a subset of that cluster), predominantly **985 `CD8 T cells`** and **187 `NK cells`**, plus **161 `CD4 T cells`**. While this compositional skew explains much of the visual separation, donor-specific technical variation cannot be ruled out.
 
-### 3. Paired Pseudobulk PCA & Differential Expression
-Pseudobulk PCA shows clear separation of donor-level expression profiles by experimental condition (**PC1: 43.0% variance** in CD14+ Monocytes; **19.3%** in CD4 T cells) with consistent paired trajectories across all 8 donors. However, because condition is confounded with library preparation/run, this separation cannot be attributed exclusively to the biological IFN-β response.
+### 2. Marker Validation & Paired Pseudobulk DE (`padj < 0.05`, `|log2FC| >= 1`)
+Genes assigned `padj = NaN` by DESeq2 (due to independent filtering of low mean normalized counts or Cook's distance outlier flagging) were removed from the exported DEG tables prior to thresholding and enrichment.
 
+![Marker DotPlot](results/figures/04_marker_dotplot_leiden03.png)
+![Volcano Plot](results/figures/05_volcano_pseudobulk.png)
+
+| Cell Type | Total DEGs | Upregulated | Downregulated | Retained Genes (non-NaN `padj`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **CD14+ Monocytes** | **2,127** | 1,178 | 949 | 9,108 |
+| **CD4 T cells** | **476** | 369 | 107 | 7,990 |
+
+#### Cross-Cell-Type Comparison: Shared vs. Single-Population Threshold Hits
+Comparing thresholded DEGs (`padj < 0.05`, `|log2FC| >= 1`, reproduced in `notebooks/03_validation_and_enrichment.ipynb`):
+
+| Direction | Shared | Monocytes Only | CD4 T Cells Only |
+| :--- | :---: | :---: | :---: |
+| **Upregulated** | **293** | 885 | 76 |
+| **Downregulated** | **26** | 923 | 81 |
+
+Both populations show a strong interferon-associated expression signature (e.g., `ISG15`, `CXCL10`, `IFIT1`), consistent with IFN-β stimulation, though condition and pool/capture effects cannot be independently decoupled. More genes pass the thresholds in `CD14+ Monocytes` than in `CD4 T cells`. Genes passing in only one population are not necessarily unchanged in the other: many are significant in the same direction below the `|log2FC| >= 1` cutoff or absent from the other population's tested table due to low expression/filtering. Similarly, monocyte-marker genes (e.g., `S100A8`, `CD14`, `IL1B`) detected at very low levels (`baseMean` ~3–4) in `CD4 T cells` may reflect ambient RNA contamination or residual doublets rather than a shared transcriptional response.
+
+### 3. Pseudobulk PCA
 ![Pseudobulk PCA](results/figures/06_pseudobulk_pca.png)
 
-| Cell Population | Pseudobulk Profiles | Detected DEGs (`padj < 0.05`, `|log2FC| ≥ 1`) | Upregulated | Downregulated | Notable Top Upregulated Genes (`log2FC`, `baseMean`) |
-|---|---:|---:|---:|---:|---|
-| **CD14+ Monocytes** | 16 (8 matched donors) | **2,127** | 1,178 | 949 | `CCL8` (+9.84, 7,422), `IL1RN` (+6.72, 919), `IFITM2` (+4.83, 501), `ISG15` (+7.71, 19,663) |
-| **CD4 T cells** | 16 (8 matched donors) | **476** | 369 | 107 | `ISG20` (+3.08, 1,512), `TNFSF10` (+4.41, 293), `IFI6` (+5.68, 921), `BST2` (+2.45, 225), `IRF7` (+3.43, 270), `GBP1` (+3.76, 199) |
+Pseudobulk PCA shows separation of donor-level expression profiles by experimental condition (**CD14+ Monocytes:** PC1 = 43.0%, PC2 = 7.9%; **CD4 T cells:** PC1 = 19.3%, PC2 = 13.7%). However, because condition is confounded with library preparation/run, this separation cannot be attributed exclusively to the biological IFN-β response.
 
-*Note: Extreme `log2FC` values such as `CCL8` (+9.84) reflect near-zero baseline expression in unstimulated controls paired with strong induction in stimulated samples.*
+### 4. Paired Pseudobulk vs. Cell-Level Wilcoxon
+![Pseudobulk vs Wilcoxon](results/figures/07_pseudobulk_vs_wilcoxon.png)
 
-![Paired Pseudobulk Volcano Plots](results/figures/05_volcano_pseudobulk.png)
+To avoid over-generalizing discordant calls as pseudoreplication, all **Wilcoxon-only** genes (`padj < 0.05`, `|log2FC| >= 1`) were decomposed into three mutually exclusive DESeq2 categories:
 
-### 4. Comparison of Cell-Level and Donor-Level Differential Expression
-Comparing cell-level Wilcoxon testing (`sc.tl.rank_genes_groups`) against donor-level paired `PyDESeq2` under nominal thresholds (`padj < 0.05`, `|log2FC| >= 1`; noting that Scanpy computes cell-level mean log2FC whereas PyDESeq2 estimates donor-level NB-GLM log2FC) illustrates how statistical unit and model assumptions shape DEG calls:
-- **Shared core:** `752` overlapping DEGs in CD14+ Monocytes and `212` in CD4 T cells.
-- **Method-specific calls:** `321` Wilcoxon-only DEGs in Monocytes (`9` in CD4 T cells) do not replicate at the donor level, whereas `1,375` Monocyte DEGs (`264` in CD4 T cells) are detected only by paired `PyDESeq2` due to differences in count aggregation, dispersion modeling, and donor-level pairing. Because the two methods operate on different observational units and statistical assumptions, method-specific genes should be treated as candidates requiring biological or independent validation rather than ground truth.
+| Cell Type | Shared | Pseudobulk Only | Wilcoxon Only | Not in DESeq2 Table | DESeq2 `padj >= 0.05` | DESeq2 `padj < 0.05` & `|LFC| < 1` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **CD14+ Monocytes** | 752 | 1,375 | 321 | 0 | 1 | **320** |
+| **CD4 T cells** | 212 | 264 | 9 | 0 | 0 | **9** |
 
-![Cell-Level vs Donor-Level DE Comparison](results/figures/07_pseudobulk_vs_wilcoxon.png)
+Nearly all Wilcoxon-only genes (**320/321 in monocytes** and **9/9 in CD4 T cells**) remain statistically significant in paired pseudobulk DESeq2 (`padj < 0.05`), but have `|log2FC| < 1` in DESeq2 due to differences in effect-size estimation (cell-level log-normalized fold changes vs. negative-binomial GLM estimates on aggregated counts). Only **1 gene** in monocytes fails significance in DESeq2 (`padj >= 0.05`).
 
-### 5. Pathway Enrichment (Over-Representation Analysis, Reactome 2022)
-ORA on the top 200 upregulated DEGs highlights **Interferon Alpha/Beta Signaling**, **Interferon Signaling**, and **Antiviral Mechanism by IFN-Stimulated Genes** as the top enriched pathways in both populations, alongside broader innate immune signaling in CD14+ Monocytes.
+### 5. Reactome 2022 Over-Representation Analysis (Custom Background)
+![Pathway Enrichment](results/figures/08_pathway_enrichment.png)
 
-![Reactome Pathway Enrichment](results/figures/08_pathway_enrichment.png)
+ORA was executed locally via `gseapy.enrich` against the `Reactome_2022` library using each cell type's tested DESeq2 gene list (`deg_*.csv` index) as the explicit background. Full tables are saved in `results/tables/ora_reactome_*.csv`.
 
-## Biological Interpretation & Limitations
-- **Population Differences:** Under the selected thresholds (`padj < 0.05`, `|log2FC| >= 1`), CD14+ Monocytes exhibited a substantially larger number of detected differentially expressed genes (`2,127` vs. `476`) compared with CD4 T cells, including strong chemokine/cytokine induction (`CCL8`, `IL1RN`) and widespread downregulation (`949` genes), whereas CD4 T cells showed a more focused canonical ISG signature (`369` up, `107` down).
-- **Experimental Design Limitation (Batch Confounding):** The eight donors' control and IFN-β-stimulated aliquots were pooled separately before single-cell library preparation. Consequently, experimental condition is confounded with library preparation/run. Although donor-level pseudobulk aggregation and a paired design (`~ replicate + label`) account for inter-donor baseline variation, they cannot fully disentangle the biological IFN-β response from condition-associated technical effects. Differential expression results should therefore be interpreted as exploratory condition-associated signatures rather than definitive causal effects of IFN-β; independent validation in a design where conditions are balanced across technical batches is needed.
-- **Analysis Scope & Enrichment:** Pseudobulk DE was focused on the two highest-powered lineages (`CD14+ Monocytes` and `CD4 T cells`) to avoid low-count instability in rare populations. Pathway analysis used ORA on the top 200 upregulated genes against Enrichr's default background; full ranked GSEA across all expressed genes would provide a complementary threshold-free view. UMAP was computed without cross-condition integration (e.g., Harmony) so condition-associated separation remained visible.
+- **CD14+ Monocytes (UP, n=1,178):** 41 significant terms (FDR < 0.05); top 3: *Immune System*, *Interferon Alpha/Beta Signaling*, *Interferon Signaling*.
+- **CD4 T cells (UP, n=369):** 36 significant terms (FDR < 0.05); top 3: *Interferon Signaling*, *Interferon Alpha/Beta Signaling*, *Cytokine Signaling In Immune System*.
+- **Downregulated DEGs:** CD14+ Monocytes (n=949) yielded **0** significant terms; CD4 T cells (n=107) yielded **0** significant terms at FDR < 0.05.
 
-## Repository Structure
-- `notebooks/00_data_validation.ipynb`: Dataset integrity, paired design, and raw-count checks
-- `notebooks/01_qc_and_clustering.ipynb`: QC before/after, normalization, UMAP, Leiden sensitivity (`0.3 / 0.5 / 0.8`)
-- `notebooks/02_annotation_and_pseudobulk.ipynb`: Marker DotPlot, sanity check, paired PyDESeq2, Volcano plots
-- `notebooks/03_validation_and_enrichment.ipynb`: Pseudobulk PCA, cell-level vs. donor-level comparison, Reactome ORA
-- `src/pseudobulk.py`: Reusable pseudobulk aggregation and paired PyDESeq2 module
-- `results/figures/` & `results/tables/`: Exported figures and full DEG tables (`baseMean`, `log2FoldChange`, `padj`)
+## Methodological Limitations
+1. **Batch / condition confounding:** In `GSE96583`, control and IFN-β-stimulated aliquots were pooled into two condition-specific pooled samples (10x Chromium captures). While donor-paired modeling (`~ replicate + label`) adjusts for inter-donor baseline differences, it cannot fully decouple biological stimulation effects from library-level batch effects.
+2. **Potential ambient RNA / doublets / misannotation in CD4 T cells:** Strongly induced myeloid-associated chemokines/cytokines appear among the top CD4 T-cell DEGs (including `CXCL10`, the highest-LFC DEG in CD4 T cells, along with `CCL8` and `IL1RN`), which may reflect ambient RNA contamination, residual doublets, or boundary annotation errors rather than intrinsic CD4 T-cell transcription.
+3. **No healthy control cohort:** All 8 donors have SLE; results describe transcriptional differences between control and IFN-β-stimulated SLE PBMCs only.
+4. **Author annotations & absent MT genes:** Cell-type labels were inherited from Kang et al. (2018), and mitochondrial gene filtering could not be applied because no `MT-` genes are present in the matrix.
+5. **Independent filtering & outlier flagging:** Genes assigned `padj = NaN` by DESeq2 (low mean normalized counts or Cook's distance outliers) were excluded from DEG tables and ORA backgrounds.
 
 ## Reproducibility
-Create the Python 3.11 environment (`conda create -n scrna-sle python=3.11 -y && conda activate scrna-sle && pip install -r requirements.txt`), place `kang.h5ad` (GSE96583) in `data/kang.h5ad`, and run notebooks `00` → `03` sequentially.
+```bash
+conda create -n scrna-sle python=3.11 -y
+conda activate scrna-sle
+pip install -r requirements.txt
+cd notebooks && jupyter lab
+```
+Run notebooks sequentially (`00` → `01` → `02` → `03`). If automated Figshare download fails in notebook `00`, manually download `kang.h5ad` from [Figshare (file 34464122)](https://figshare.com/ndownloader/files/34464122) and place it at `data/kang.h5ad`.
